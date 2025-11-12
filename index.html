@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Dil Se — Guest Chat Shell</title>
+  <style>
+    :root{
+      --bg:#071021; --card:#0f1724; --muted:#9fb4c8; --accent:#6ee7b7; --text:#eaf6f1;
+    }
+    html,body{height:100%;margin:0;font-family:Inter,system-ui,Arial,sans-serif;background:linear-gradient(180deg,#031021 0%, #071421 100%);color:var(--text)}
+    .wrap{max-width:1100px;margin:28px auto;padding:20px;}
+    header{display:flex;gap:16px;align-items:center;justify-content:space-between}
+    h1{margin:0;font-size:20px;letter-spacing:0.2px}
+    .card{background:var(--card);border-radius:12px;padding:14px;box-shadow:0 6px 30px rgba(2,6,23,0.6);}
+    label{display:block;font-size:13px;color:var(--muted);margin-top:10px}
+    input[type=text], select{width:100%;padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,0.06);background:transparent;color:var(--text);box-sizing:border-box}
+    .row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+    .actions{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+    button{background:linear-gradient(90deg,var(--accent),#8ef3d0);border:0;padding:10px 12px;border-radius:10px;cursor:pointer;font-weight:600}
+    button.ghost{background:transparent;border:1px solid rgba(255,255,255,0.06);color:var(--text)}
+    .frame-wrap{margin-top:18px;display:flex;justify-content:center}
+    iframe{width:100%;height:68vh;border-radius:10px;border:0;box-shadow:0 10px 40px rgba(0,0,0,0.6)}
+    .note{font-size:13px;color:var(--muted);margin-top:8px;text-align:center}
+    .small{font-size:12px;color:var(--muted)}
+    .rooms{margin-top:12px;display:flex;gap:8px;flex-wrap:wrap}
+    .pill{background:rgba(255,255,255,0.03);padding:6px 10px;border-radius:999px;border:1px solid rgba(255,255,255,0.02);font-size:13px}
+    footer{margin-top:14px;text-align:center;color:var(--muted);font-size:13px}
+    @media(max-width:720px){ .row{grid-template-columns:1fr} iframe{height:60vh} header{flex-direction:column;align-items:flex-start;gap:8px} }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>Dil Se — Guest Chat Shell</h1>
+        <div class="small">Embed any chat that allows iframe. Guests auto-created. No signup. Zero cost.</div>
+      </div>
+      <div style="text-align:right">
+        <div class="small">Your site: <strong>GitHub Pages</strong></div>
+        <div class="small">Company: <strong>Dil Se</strong></div>
+      </div>
+    </header>
+
+    <div class="card" style="margin-top:16px;">
+      <label>1) Select provider base URL (example: <code>https://tlk.io</code> or your provider)</label>
+      <input id="baseUrl" type="text" placeholder="https://tlk.io" value="https://tlk.io" />
+      
+      <div class="row">
+        <div>
+          <label>2) Room name (or leave blank to auto-create a unique room)</label>
+          <input id="roomName" type="text" placeholder="e.g. dilse-room-1 (or leave empty)" />
+        </div>
+        <div>
+          <label>3) Nickname query param (optional)</label>
+          <input id="nickParam" type="text" placeholder="if provider accepts ?nick= (enter nick or leave blank)" />
+        </div>
+      </div>
+
+      <label style="margin-top:12px">4) Options</label>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <div class="pill" id="guestIdPill">Guest ID: <span id="guestIdText">—</span></div>
+        <button class="ghost" id="regenBtn">Regenerate Guest ID</button>
+        <button class="ghost" id="createRoomBtn">Create unique room & join</button>
+      </div>
+
+      <div class="actions">
+        <button id="joinBtn">Embed & Join (inframe)</button>
+        <button id="openBtn" class="ghost">Open room in new tab</button>
+        <button id="copyBtn" class="ghost">Copy join URL</button>
+      </div>
+
+      <div class="note">If iframe fails to load (embedding blocked), use <strong>Open room in new tab</strong>. Save rooms below for quick access.</div>
+
+      <div style="margin-top:12px" class="small">Saved rooms:</div>
+      <div id="savedRooms" class="rooms"></div>
+    </div>
+
+    <div class="frame-wrap">
+      <div style="width:100%;">
+        <iframe id="chatFrame" src="" title="Dil Se Chat Shell" sandbox="allow-same-origin allow-scripts allow-forms"></iframe>
+      </div>
+    </div>
+
+    <footer>
+      <div class="small">Limitations: embedding depends on provider. Voice support depends on provider. Provider may log IPs. If chat UI shows provider branding you cannot remove it without owning backend.</div>
+    </footer>
+  </div>
+
+<script>
+  // Utilities
+  const el = id => document.getElementById(id);
+  const rand = (n=6)=> Math.random().toString(36).substring(2,2+n);
+  const now = ()=>Date.now().toString(36);
+
+  // Elements
+  const baseUrlInput = el('baseUrl');
+  const roomInput = el('roomName');
+  const nickParamInput = el('nickParam');
+  const guestIdText = el('guestIdText');
+  const regenBtn = el('regenBtn');
+  const createRoomBtn = el('createRoomBtn');
+  const joinBtn = el('joinBtn');
+  const openBtn = el('openBtn');
+  const copyBtn = el('copyBtn');
+  const chatFrame = el('chatFrame');
+  const savedRoomsEl = el('savedRooms');
+
+  // State and LocalStorage
+  let guestId = localStorage.getItem('dilse_guest') || ('guest-'+now().slice(-4)+'-'+rand(4));
+  guestIdText.textContent = guestId;
+
+  function saveGuest(id){ guestId=id; localStorage.setItem('dilse_guest',id); guestIdText.textContent = id; }
+
+  regenBtn.onclick = ()=>{ const id = 'guest-'+now().slice(-4)+'-'+rand(4); saveGuest(id); }
+
+  // Saved rooms
+  function loadSavedRooms(){
+    const arr = JSON.parse(localStorage.getItem('dilse_rooms')||'[]');
+    savedRoomsEl.innerHTML = '';
+    arr.slice().reverse().forEach(r=>{
+      const d = document.createElement('div');
+      d.className = 'pill';
+      d.innerHTML = `<strong>${r.label}</strong> &nbsp; <a href="#" data-url="${r.url}" class="openlink" style="color:#9ee7ff;text-decoration:none;margin-left:8px">open</a> <a href="#" data-url="${r.url}" class="copylink" style="color:#9ee7ff;text-decoration:none;margin-left:8px">copy</a>`;
+      savedRoomsEl.appendChild(d);
+    });
+    // attach listeners
+    document.querySelectorAll('.openlink').forEach(a=>{
+      a.onclick = e=>{ e.preventDefault(); window.open(a.dataset.url,'_blank'); }
+    });
+    document.querySelectorAll('.copylink').forEach(a=>{
+      a.onclick = async e=>{ e.preventDefault(); await navigator.clipboard.writeText(a.dataset.url); alert('Copied join URL'); }
+    });
+  }
+  loadSavedRooms();
+
+  // Build join URL
+  function buildJoinUrl(base, room, nickParam, nick){
+    if(!base) return '';
+    base = base.trim().replace(/\/+$/,''); // strip trailing /
+    if(!room) {
+      // some providers put room in path, others in query - we default to path
+      room = 'dilse-'+now().slice(-4)+'-'+rand(4);
+    }
+    let url = base + '/' + encodeURIComponent(room);
+    if(nickParam && nickParam.trim() !== ''){
+      const p = nickParam.trim();
+      // attach as query param but check if url already has ?
+      url += (url.includes('?') ? '&' : '?') + encodeURIComponent(p) + '=' + encodeURIComponent(nick);
+    } else {
+      // try hash-based nickname (many providers accept #nick)
+      url += '#' + encodeURIComponent(nick);
+    }
+    return url;
+  }
+
+  // Join actions
+  joinBtn.onclick = ()=>{
+    const base = baseUrlInput.value || '';
+    const room = roomInput.value || '';
+    const nickParam = nickParamInput.value || '';
+    const url = buildJoinUrl(base, room, nickParam, guestId);
+    if(!url){ alert('Please enter provider base URL (e.g. https://tlk.io)'); return; }
+    chatFrame.src = url;
+    // save room
+    const label = (room||url.split('/').pop()).slice(0,24);
+    const arr = JSON.parse(localStorage.getItem('dilse_rooms')||'[]');
+    arr.push({label: label, url: url, created: Date.now()});
+    localStorage.setItem('dilse_rooms', JSON.stringify(arr.slice(-40)));
+    loadSavedRooms();
+    // show fallback note if embedding blocked — we can't detect X-Frame-Options reliably cross-origin
+    setTimeout(()=>{
+      // if iframe didn't load within 3s (very rough heuristic), show alert — user can open in new tab
+      // (Cross-origin iframe errors are silent; this heuristic helps)
+      try {
+        if(!chatFrame.contentWindow || chatFrame.contentWindow.length===0){
+          // no-op; we can't reliably inspect cross-origin frames
+        }
+      } catch(e){}
+    },3000);
+  };
+
+  createRoomBtn.onclick = ()=>{
+    // auto-generate unique room name and join
+    const unique = 'dilse-'+now().slice(-5)+'-'+rand(4);
+    roomInput.value = unique;
+    // keep guest same
+    joinBtn.onclick();
+  };
+
+  openBtn.onclick = ()=>{
+    const url = buildJoinUrl(baseUrlInput.value||'', roomInput.value||'', nickParamInput.value||'', guestId);
+    if(!url){ alert('Provide provider base URL'); return; }
+    window.open(url,'_blank');
+  };
+
+  copyBtn.onclick = async ()=>{
+    const url = buildJoinUrl(baseUrlInput.value||'', roomInput.value||'', nickParamInput.value||'', guestId);
+    if(!url){ alert('Provide provider base URL'); return; }
+    await navigator.clipboard.writeText(url);
+    alert('Join URL copied: ' + url);
+  };
+
+  // Quick: load default room sample for demo (doesn't auto-connect)
+  // (User must press Embed & Join to avoid autopopulate)
+  // Extra: allow pressing Enter to join
+  [baseUrlInput, roomInput, nickParamInput].forEach(inp=>{
+    inp.addEventListener('keydown', (e)=>{ if(e.key === 'Enter'){ joinBtn.click(); } });
+  });
+
+  // On first visit, show default sample but don't set iframe
+  // Provide example instructions in console
+  console.log('Dil Se shell ready. To embed tlk.io rooms, set base URL to https://tlk.io and use Embed & Join.');
+
+</script>
+</body>
+</html>
